@@ -1,5 +1,7 @@
 import mineshield
 
+TEST_ADMIN_PASSWORD = "test-admin-pass"
+
 
 def post_as(client, path, data):
     with client.session_transaction() as browser_session:
@@ -19,7 +21,7 @@ def login_as_admin(client):
     response = post_as(
         client,
         "/login",
-        {"username": "admin", "password": "admin123"},
+        {"username": "admin", "password": TEST_ADMIN_PASSWORD},
     )
     assert response.status_code == 302
 
@@ -27,6 +29,7 @@ def login_as_admin(client):
 def make_client(monkeypatch, tmp_path):
     database = tmp_path / "test_server_info.db"
     monkeypatch.setattr(mineshield, "DB_PATH", database)
+    monkeypatch.setattr(mineshield, "INITIAL_ADMIN_PASSWORD", TEST_ADMIN_PASSWORD)
     mineshield.init_db(database)
     mineshield.app.config.update(TESTING=True)
     return mineshield.app.test_client()
@@ -56,6 +59,18 @@ def test_custom_logo_is_shown_only_in_header(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert response.data.count(b"/static/images/logo.png") == 1
     assert b'class="brand-mark"' not in response.data
+
+
+def test_static_styles_and_favorites_script_are_available(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+
+    stylesheet = client.get("/static/style.css")
+    favorites_script = client.get("/static/favorites.js")
+
+    assert stylesheet.status_code == 200
+    assert b".site-header" in stylesheet.data
+    assert favorites_script.status_code == 200
+    assert b"mineshield:favorites" in favorites_script.data
 
 
 def test_history_page_shows_server_history(monkeypatch, tmp_path):
@@ -157,13 +172,13 @@ def test_reinitializing_database_preserves_existing_content(monkeypatch, tmp_pat
     assert mineshield.get_player_count() == 3
 
 
-def test_default_admin_can_login_and_password_is_hashed(monkeypatch, tmp_path):
+def test_configured_admin_can_login_and_password_is_hashed(monkeypatch, tmp_path):
     client = make_client(monkeypatch, tmp_path)
 
     response = post_as(
         client,
         "/login",
-        {"username": "admin", "password": "admin123"},
+        {"username": "admin", "password": TEST_ADMIN_PASSWORD},
     )
     connection = mineshield.connect_db()
     password = connection.execute(
@@ -185,6 +200,18 @@ def test_configured_initial_admin_password_is_hashed(monkeypatch, tmp_path):
     mineshield.init_db(database)
 
     assert mineshield.authenticate("admin", "configured-password")
+    assert not mineshield.authenticate("admin", TEST_ADMIN_PASSWORD)
+
+
+def test_database_without_configured_admin_password_does_not_create_admin(
+    monkeypatch, tmp_path
+):
+    database = tmp_path / "no_admin.db"
+    monkeypatch.setattr(mineshield, "DB_PATH", database)
+    monkeypatch.setattr(mineshield, "INITIAL_ADMIN_PASSWORD", None)
+
+    mineshield.init_db(database)
+
     assert not mineshield.authenticate("admin", "admin123")
 
 
@@ -347,7 +374,7 @@ def test_account_can_change_password(monkeypatch, tmp_path):
         client,
         "/account/password",
         {
-            "current_password": "admin123",
+            "current_password": TEST_ADMIN_PASSWORD,
             "new_password": "new-admin-pass",
             "confirmation": "new-admin-pass",
         },
@@ -362,7 +389,7 @@ def test_account_can_change_password(monkeypatch, tmp_path):
     assert post_as(
         client,
         "/login",
-        {"username": "admin", "password": "admin123"},
+        {"username": "admin", "password": TEST_ADMIN_PASSWORD},
     ).status_code == 200
     assert post_as(
         client,
@@ -496,4 +523,4 @@ def test_admin_cannot_reset_or_delete_admin_account(monkeypatch, tmp_path):
 
     assert reset_response.status_code == 404
     assert delete_response.status_code == 404
-    assert mineshield.authenticate("admin", "admin123")
+    assert mineshield.authenticate("admin", TEST_ADMIN_PASSWORD)

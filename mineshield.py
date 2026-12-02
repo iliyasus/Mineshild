@@ -31,24 +31,27 @@ else:
     DB_PATH = BASE_DIR / "server_info.db"
 
 SECRET_KEY = os.environ.get("MINESHIELD_SECRET_KEY")
-INITIAL_ADMIN_PASSWORD = os.environ.get("MINESHIELD_ADMIN_PASSWORD", "admin123")
-if not 8 <= len(INITIAL_ADMIN_PASSWORD) <= 128:
+INITIAL_ADMIN_PASSWORD = os.environ.get("MINESHIELD_ADMIN_PASSWORD")
+if INITIAL_ADMIN_PASSWORD and not 8 <= len(INITIAL_ADMIN_PASSWORD) <= 128:
     raise RuntimeError("MINESHIELD_ADMIN_PASSWORD must contain 8-128 characters.")
 if ON_VERCEL:
     if not SECRET_KEY:
         raise RuntimeError("Set MINESHIELD_SECRET_KEY in the Vercel project settings.")
+    if not INITIAL_ADMIN_PASSWORD:
+        raise RuntimeError("Set MINESHIELD_ADMIN_PASSWORD in the Vercel project settings.")
 else:
     SECRET_KEY = SECRET_KEY or os.urandom(32)
 
 app = Flask(
     __name__,
-    static_folder=str(BASE_DIR.parent / "public" / "static"),
+    static_folder=str(BASE_DIR / "public" / "static"),
     static_url_path="/static",
 )
 app.config.update(
     SECRET_KEY=SECRET_KEY,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=ON_VERCEL,
 )
 _initialized_databases: set[Path] = set()
 
@@ -209,13 +212,14 @@ def init_db(db_path: Path | str | None = None) -> None:
             """
         )
 
-        connection.execute(
-            """
-            INSERT OR IGNORE INTO accounts (username, password, role)
-            VALUES ('admin', ?, 'admin')
-            """,
-            (generate_password_hash(INITIAL_ADMIN_PASSWORD),),
-        )
+        if INITIAL_ADMIN_PASSWORD:
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO accounts (username, password, role)
+                VALUES ('admin', ?, 'admin')
+                """,
+                (generate_password_hash(INITIAL_ADMIN_PASSWORD),),
+            )
         connection.execute(
             """
             INSERT OR IGNORE INTO server_history (id, text)
