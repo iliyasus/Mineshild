@@ -76,6 +76,20 @@ def test_project_logo_is_served_with_brand_name(monkeypatch, tmp_path):
     assert logo.mimetype == "image/png"
 
 
+def test_vercel_public_logo_does_not_depend_on_function_filesystem(
+    monkeypatch, tmp_path
+):
+    client = make_client(monkeypatch, tmp_path)
+    monkeypatch.setattr(mineshield, "ON_VERCEL", True)
+    monkeypatch.setattr(mineshield.app, "static_folder", str(tmp_path / "missing"))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert b"/static/images/logo.png" in response.data
+    assert b'class="brand-name"' in response.data
+
+
 def test_static_styles_and_favorites_script_are_available(monkeypatch, tmp_path):
     client = make_client(monkeypatch, tmp_path)
 
