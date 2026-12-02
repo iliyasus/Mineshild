@@ -42,6 +42,7 @@ def test_home_shows_site_navigation_and_demo_data(monkeypatch, tmp_path):
 
     assert response.status_code == 200
     assert b"MineShield" in response.data
+    assert b'class="brand-name"' in response.data
     assert "Архив сезонов".encode() in response.data
     assert b'class="hero-art"' not in response.data
 
@@ -59,6 +60,20 @@ def test_custom_logo_is_shown_only_in_header(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert response.data.count(b"/static/images/logo.png") == 1
     assert b'class="brand-mark"' not in response.data
+    assert b'class="brand-name"' in response.data
+
+
+def test_project_logo_is_served_with_brand_name(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+
+    home = client.get("/")
+    logo = client.get("/static/images/logo.png")
+
+    assert home.status_code == 200
+    assert b"/static/images/logo.png" in home.data
+    assert b'class="brand-name"' in home.data
+    assert logo.status_code == 200
+    assert logo.mimetype == "image/png"
 
 
 def test_static_styles_and_favorites_script_are_available(monkeypatch, tmp_path):
