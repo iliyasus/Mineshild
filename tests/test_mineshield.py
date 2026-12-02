@@ -26,16 +26,48 @@ def login_as_admin(client):
     assert response.status_code == 302
 
 
+def seed_test_players(database):
+    connection = mineshield.connect_db(database)
+    try:
+        connection.executemany(
+            """
+            INSERT INTO players (id, name, season_id, info, status)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            [
+                (1, "Луна", 4, "Исследует мир", "Активен"),
+                (2, "Редстоун", 3, "Любит механизмы", "Участник"),
+                (3, "Блок", 2, "Строит города", "На паузе"),
+            ],
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
 def make_client(monkeypatch, tmp_path):
     database = tmp_path / "test_server_info.db"
     monkeypatch.setattr(mineshield, "DB_PATH", database)
     monkeypatch.setattr(mineshield, "INITIAL_ADMIN_PASSWORD", TEST_ADMIN_PASSWORD)
     mineshield.init_db(database)
+    seed_test_players(database)
     mineshield.app.config.update(TESTING=True)
     return mineshield.app.test_client()
 
 
-def test_home_shows_site_navigation_and_demo_data(monkeypatch, tmp_path):
+def test_new_database_does_not_seed_demo_players(monkeypatch, tmp_path):
+    database = tmp_path / "empty_server_info.db"
+    monkeypatch.setattr(mineshield, "DB_PATH", database)
+
+    mineshield.init_db(database)
+
+    assert mineshield.get_player_count() == 0
+    assert mineshield.get_players("Луна") == []
+    assert mineshield.get_players("Редстоун") == []
+    assert mineshield.get_players("Блок") == []
+
+
+def test_home_shows_site_navigation_and_fixture_players(monkeypatch, tmp_path):
     client = make_client(monkeypatch, tmp_path)
 
     response = client.get("/")

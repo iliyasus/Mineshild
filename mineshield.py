@@ -243,36 +243,6 @@ def init_db(db_path: Path | str | None = None) -> None:
                 ),
             )
 
-        player_count = connection.execute(
-            "SELECT COUNT(*) FROM players"
-        ).fetchone()[0]
-        if player_count == 0:
-            connection.executemany(
-                """
-                INSERT INTO players (name, season_id, info, status)
-                VALUES (?, ?, ?, ?)
-                """,
-                [
-                    (
-                        "Луна",
-                        4,
-                        "Демонстрационная карточка. Исследует мир и строит уютные базы.",
-                        "Активен",
-                    ),
-                    (
-                        "Редстоун",
-                        3,
-                        "Демонстрационная карточка. Любит механизмы и автоматические фермы.",
-                        "Участник",
-                    ),
-                    (
-                        "Блок",
-                        2,
-                        "Демонстрационная карточка. Строит города и помогает новичкам.",
-                        "На паузе",
-                    ),
-                ],
-            )
         connection.commit()
     finally:
         connection.close()
