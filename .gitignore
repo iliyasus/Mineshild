@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+
+# Local data and secrets
+.env
+.env.*
+!.env.example
+server_info.db
+*.sqlite
+*.sqlite3
+
+# Test and tool output
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Editors and deployment metadata
+.vscode/
+.idea/
+.vercel/
+
+# JavaScript dependencies, if added locally
+node_modules/
