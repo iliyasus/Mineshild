@@ -233,6 +233,16 @@ def test_login_rejects_bad_password_and_protected_page_requires_signin(
     assert protected.location == "/login"
 
 
+def test_login_page_does_not_disclose_demo_credentials(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+
+    response = client.get("/login")
+
+    assert response.status_code == 200
+    assert b"admin123" not in response.data
+    assert b"README" not in response.data
+
+
 def test_state_changes_require_csrf_token(monkeypatch, tmp_path):
     client = make_client(monkeypatch, tmp_path)
     login_as_admin(client)
