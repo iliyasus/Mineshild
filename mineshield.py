@@ -417,26 +417,69 @@ def change_password():
 def profile():
     user = get_current_user()
     player = get_linked_player(user["username"])
+    seasons = get_seasons()
     if request.method == "POST":
         if player is None:
-            flash("К аккаунту пока не привязана карточка игрока.", "error")
-        else:
+            name = request.form.get("name", "").strip()
+            status = request.form.get("status", "").strip()
             info = request.form.get("info", "").strip()
-            if len(info) > 2000:
-                flash("Описание не должно превышать 2000 символов.", "error")
+            try:
+                season_id = int(request.form.get("season_id", ""))
+            except ValueError:
+                season_id = 0
+
+            if not name or len(name) > 80 or len(status) > 80 or len(info) > 2000:
+                flash("Проверьте имя, статус и описание карточки.", "error")
+            elif not any(season["id"] == season_id for season in seasons):
+                flash("Выберите существующий сезон.", "error")
+            else:
+                connection = connect_db()
+                try:
+                    connection.execute("BEGIN IMMEDIATE")
+                    existing_player = connection.execute(
+                        "SELECT 1 FROM players WHERE linked_account = ?",
+                        (user["username"],),
+                    ).fetchone()
+                    if existing_player:
+                        flash("У аккаунта уже есть карточка игрока.", "error")
+                    else:
+                        connection.execute(
+                            """
+                            INSERT INTO players (
+                                name, season_id, info, status, linked_account
+                            )
+                            VALUES (?, ?, ?, ?, ?)
+                            """,
+                            (name, season_id, info, status, user["username"]),
+                        )
+                        connection.commit()
+                        flash("Карточка игрока создана.", "success")
+                        return redirect(url_for("profile"))
+                finally:
+                    connection.close()
+        else:
+            name = request.form.get("name", "").strip()
+            status = request.form.get("status", "").strip()
+            info = request.form.get("info", "").strip()
+            if not name or len(name) > 80 or len(status) > 80 or len(info) > 2000:
+                flash("Проверьте имя, статус и описание карточки.", "error")
             else:
                 connection = connect_db()
                 try:
                     connection.execute(
-                        "UPDATE players SET info = ? WHERE id = ?",
-                        (info, player["id"]),
+                        """
+                        UPDATE players
+                        SET name = ?, status = ?, info = ?
+                        WHERE id = ?
+                        """,
+                        (name, status, info, player["id"]),
                     )
                     connection.commit()
                 finally:
                     connection.close()
-                flash("Описание профиля сохранено.", "success")
+                flash("Карточка игрока сохранена.", "success")
                 return redirect(url_for("profile"))
-    return render_template("profile.html", player=player)
+    return render_template("profile.html", player=player, seasons=seasons)
 
 
 @app.post("/profile/announcement")

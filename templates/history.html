@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% block title %}История сервера — MineShield{% endblock %}
 {% block content %}
-<section class="page-hero">
+<section class="page-hero history-hero">
   <a class="back-link" href="{{ url_for('home') }}">← На главную</a>
   <p class="eyebrow">01 / ЛЕТОПИСЬ</p>
   <h1>История <span>сервера</span></h1>
   <p class="page-intro">История мира MineShield — от первых блоков до сегодняшнего дня.</p>
 </section>
 <section class="content-panel story-panel">
-  <span class="panel-label"><span class="status-dot"></span> ХРОНИКА MINE SHIELD</span>
+  <span class="panel-label"><span class="status-dot"></span> ХРОНИКА MINESHIELD</span>
   <div class="story-text">{{ history_text }}</div>
 </section>
 <section class="next-step">

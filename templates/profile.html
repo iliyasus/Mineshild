@@ -8,18 +8,24 @@
   {% if player %}
   <p class="page-intro">Карточка игрока {{ player.name }} · сезон {{ player.season_id }}.</p>
   {% else %}
-  <p class="page-intro">Аккаунт создан, но карточка игрока ещё не привязана. Попросите администратора назначить карточку.</p>
+  <p class="page-intro">Карточки ещё нет — создайте её, чтобы представить себя сообществу.</p>
   {% endif %}
 </section>
 {% if player %}
 <section class="form-panel profile-edit-panel">
-  <h2>Описание карточки</h2>
+  <h2>Моя карточка</h2>
   <form class="site-form" action="{{ url_for('profile') }}" method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Имя игрока
+      <input name="name" value="{{ player.name }}" required maxlength="80">
+    </label>
+    <label>Статус
+      <input name="status" value="{{ player.status or '' }}" maxlength="80" placeholder="Участник">
+    </label>
     <label>Расскажите о себе
       <textarea name="info" rows="5" maxlength="2000">{{ player.info or "" }}</textarea>
     </label>
-    <button class="button button-primary" type="submit">Сохранить описание</button>
+    <button class="button button-primary" type="submit">Сохранить карточку</button>
   </form>
   <a class="text-link" href="{{ url_for('player_detail', player_id=player.id) }}">Посмотреть публичную карточку <span aria-hidden="true">→</span></a>
 </section>
@@ -33,6 +39,30 @@
       <textarea name="text" rows="3" maxlength="500" required placeholder="Например: Начал стрим, присоединяйтесь!"></textarea>
     </label>
     <button class="button button-secondary" type="submit">Опубликовать объявление</button>
+  </form>
+</section>
+{% else %}
+<section class="form-panel profile-edit-panel">
+  <h2>Создать карточку игрока</h2>
+  <p class="form-hint">Укажите имя и сезон. Карточка будет автоматически связана с вашим аккаунтом.</p>
+  <form class="site-form" action="{{ url_for('profile') }}" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Имя игрока
+      <input name="name" required maxlength="80">
+    </label>
+    <label>Сезон
+      <select name="season_id" required>
+        <option value="" selected disabled>Выберите сезон</option>
+        {% for season in seasons %}<option value="{{ season.id }}">Сезон {{ season.id }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Статус
+      <input name="status" maxlength="80" placeholder="Участник">
+    </label>
+    <label>Расскажите о себе
+      <textarea name="info" rows="5" maxlength="2000"></textarea>
+    </label>
+    <button class="button button-primary" type="submit">Создать карточку</button>
   </form>
 </section>
 {% endif %}

@@ -11,7 +11,7 @@
   <form class="search-form" action="{{ url_for('players') }}" method="get">
     <label class="sr-only" for="player-search">Имя игрока</label>
     <span class="search-icon" aria-hidden="true">⌕</span>
-    <input id="player-search" name="q" value="{{ query }}" placeholder="Например, Луна" autocomplete="off">
+    <input id="player-search" name="q" value="{{ query }}" placeholder="Например, Moddychat" autocomplete="off">
     {% if query %}<a class="clear-search" href="{{ url_for('players') }}" aria-label="Очистить поиск">×</a>{% endif %}
     <button class="button button-primary" type="submit">Найти</button>
   </form>

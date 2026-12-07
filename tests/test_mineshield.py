@@ -162,6 +162,9 @@ def test_player_search_is_case_insensitive(monkeypatch, tmp_path):
     response = client.get("/players?q=ЛУНА")
 
     assert response.status_code == 200
+    assert (
+        b'placeholder="' + "Например, Moddychat".encode() + b'"'
+    ) in response.data
     assert "Луна".encode() in response.data
     assert "Редстоун".encode() not in response.data
 
@@ -395,12 +398,18 @@ def test_player_edits_profile_publishes_announcement_and_cannot_admin(
     )
     assert login_response.status_code == 302
     assert client.get("/admin").status_code == 403
-    assert "Участник".encode() in client.get("/profile").data
+    profile_page = client.get("/profile")
+    assert 'name="name" value="Участник"'.encode() in profile_page.data
+    assert 'name="status" value="Активен"'.encode() in profile_page.data
 
     profile_response = post_as(
         client,
         "/profile",
-        {"info": "Новое описание игрока"},
+        {
+            "name": "Изменённый игрок",
+            "status": "Строитель",
+            "info": "Новое описание игрока",
+        },
     )
     announcement_response = post_as(
         client,
@@ -411,8 +420,60 @@ def test_player_edits_profile_publishes_announcement_and_cannot_admin(
 
     assert profile_response.status_code == 302
     assert announcement_response.status_code == 302
-    assert mineshield.get_linked_player("player-one")["info"] == "Новое описание игрока"
+    updated_player = mineshield.get_linked_player("player-one")
+    assert updated_player["name"] == "Изменённый игрок"
+    assert updated_player["status"] == "Строитель"
+    assert updated_player["info"] == "Новое описание игрока"
     assert "Сегодня начался стрим!".encode() in home_response.data
+
+
+def test_player_can_create_own_card_from_profile(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    login_as_admin(client)
+    post_as(
+        client,
+        "/admin/accounts",
+        {"username": "new-player", "password": "player-pass-1"},
+    )
+    with client.session_transaction() as browser_session:
+        token = browser_session["csrf_token"]
+    client.post("/logout", data={"csrf_token": token})
+    post_as(
+        client,
+        "/login",
+        {"username": "new-player", "password": "player-pass-1"},
+    )
+
+    profile_page = client.get("/profile")
+    assert profile_page.status_code == 200
+    assert "Создать карточку игрока".encode() in profile_page.data
+
+    invalid_response = post_as(
+        client,
+        "/profile",
+        {"name": "", "season_id": "4", "status": "", "info": ""},
+    )
+    assert invalid_response.status_code == 200
+    assert mineshield.get_linked_player("new-player") is None
+
+    creation_response = post_as(
+        client,
+        "/profile",
+        {
+            "name": "Мой игрок",
+            "season_id": "4",
+            "status": "Строитель",
+            "info": "Описание игрока",
+            "linked_account": "another-player",
+        },
+    )
+
+    assert creation_response.status_code == 302
+    player = mineshield.get_linked_player("new-player")
+    assert player["name"] == "Мой игрок"
+    assert player["season_id"] == 4
+    assert player["status"] == "Строитель"
+    assert player["info"] == "Описание игрока"
 
 
 def test_admin_can_update_season_and_player_card(monkeypatch, tmp_path):
