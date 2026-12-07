@@ -59,13 +59,18 @@ select:focus-visible {
 }
 
 .site-header {
-  width: min(var(--page-width), calc(100% - 40px));
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  width: 100%;
   min-height: 76px;
-  margin: 0 auto;
+  margin: 0;
+  padding: 0 max(20px, calc((100% - var(--page-width)) / 2));
   display: flex;
   align-items: center;
   gap: 30px;
   border-bottom: 1px solid rgb(255 255 255 / 8%);
+  background: #100d10;
 }
 
 .brand {
@@ -832,7 +837,7 @@ input::placeholder {
   .site-header {
     flex-wrap: wrap;
     gap: 13px 20px;
-    padding: 15px 0;
+    padding: 15px max(20px, calc((100% - var(--page-width)) / 2));
   }
 
   .main-nav {
@@ -866,7 +871,11 @@ input::placeholder {
 }
 
 @media (max-width: 520px) {
-  .site-header,
+  .site-header {
+    width: 100%;
+    padding: 15px 14px;
+  }
+
   main,
   .site-footer,
   .flash-messages {
