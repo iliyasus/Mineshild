@@ -19,7 +19,7 @@
 
 - Python 3.12
 - Flask и Jinja
-- SQLite
+- PostgreSQL on Neon in production; SQLite for local development and tests
 - HTML, CSS и JavaScript
 - Vercel Functions для демо-развёртывания
 
@@ -34,9 +34,12 @@ $env:MINESHIELD_SECRET_KEY = py -c "import secrets; print(secrets.token_hex(32))
 py mineshield.py
 ```
 
-Откройте <http://127.0.0.1:5000>. При первом создании базы приложение создаёт
-аккаунт `admin` с паролем из `MINESHIELD_ADMIN_PASSWORD`. Уже существующий
-аккаунт не меняет пароль при смене переменной окружения.
+Для локального запуска приложение использует SQLite. Если в корне проекта
+есть `.env.local` с `DATABASE_URL`, при запуске `py mineshield.py` будет
+использоваться Neon. Откройте <http://127.0.0.1:5000>. При первом создании
+базы приложение создаёт аккаунт `admin` с паролем из
+`MINESHIELD_ADMIN_PASSWORD`. Уже существующий аккаунт не меняет пароль при
+смене переменной окружения.
 
 ## Проверки
 
@@ -48,14 +51,14 @@ py -m pytest -q
 
 1. Импортируйте GitHub-репозиторий в Vercel. Проект настроен через `app.py`,
    `requirements.txt`, `vercel.json` и каталог `public/`.
-2. В настройках проекта задайте `MINESHIELD_SECRET_KEY` (сгенерируйте командой
+2. В настройках проекта задайте `DATABASE_URL` (строка Neon, pooled),
+   `MINESHIELD_SECRET_KEY` (сгенерируйте командой
    `py -c "import secrets; print(secrets.token_hex(32))"`) и
    `MINESHIELD_ADMIN_PASSWORD` (случайный пароль длиной 8-128 символов).
    Не добавляйте значения секретов в GitHub или этот README.
 3. Запустите деплой и вставьте полученный адрес `*.vercel.app` в строку
    «Демо на Vercel» вверху этого файла.
 
-**Ограничение демо:** Vercel использует временную файловую систему, поэтому
-SQLite в `/tmp` не является постоянным хранилищем. Данные и изменения,
-сделанные в админ-панели, могут исчезнуть после перезапуска функции или
-деплоя. Для реального постоянного хранения потребуется внешняя база данных.
+В Vercel создайте таблицы автоматически при первом обращении приложения.
+Neon connection string хранится в Vercel Environment Variables; не коммитьте
+`.env.local`.

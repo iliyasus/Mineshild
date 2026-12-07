@@ -25,3 +25,4 @@ htmlcov/
 
 # JavaScript dependencies, if added locally
 node_modules/
+.neon
