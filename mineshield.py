@@ -61,7 +61,7 @@ def inject_template_state() -> dict[str, Any]:
     static_dir = Path(app.static_folder or BASE_DIR / "static")
     return {
         "logo_available": ON_VERCEL
-        or (static_dir / "images" / "logo.png").is_file(),
+        or (static_dir / "images" / "logo.svg").is_file(),
         "current_user": get_current_user(),
         "csrf_token": get_csrf_token,
     }

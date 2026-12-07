@@ -82,15 +82,18 @@ def test_home_shows_site_navigation_and_fixture_players(monkeypatch, tmp_path):
 def test_custom_logo_is_shown_only_in_header(monkeypatch, tmp_path):
     client = make_client(monkeypatch, tmp_path)
     static_dir = tmp_path / "static"
-    logo_path = static_dir / "images" / "logo.png"
+    logo_path = static_dir / "images" / "logo.svg"
     logo_path.parent.mkdir(parents=True)
-    logo_path.write_bytes(b"test image")
+    logo_path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        encoding="utf-8",
+    )
     monkeypatch.setattr(mineshield.app, "static_folder", str(static_dir))
 
     response = client.get("/")
 
     assert response.status_code == 200
-    assert response.data.count(b"/static/images/logo.png") == 1
+    assert response.data.count(b"/static/images/logo.svg") == 1
     assert b'class="brand-mark"' not in response.data
     assert b'class="brand-name"' in response.data
 
@@ -99,13 +102,13 @@ def test_project_logo_is_served_with_brand_name(monkeypatch, tmp_path):
     client = make_client(monkeypatch, tmp_path)
 
     home = client.get("/")
-    logo = client.get("/static/images/logo.png")
+    logo = client.get("/static/images/logo.svg")
 
     assert home.status_code == 200
-    assert b"/static/images/logo.png" in home.data
+    assert b"/static/images/logo.svg" in home.data
     assert b'class="brand-name"' in home.data
     assert logo.status_code == 200
-    assert logo.mimetype == "image/png"
+    assert logo.mimetype == "image/svg+xml"
 
 
 def test_vercel_public_logo_does_not_depend_on_function_filesystem(
@@ -118,7 +121,7 @@ def test_vercel_public_logo_does_not_depend_on_function_filesystem(
     response = client.get("/")
 
     assert response.status_code == 200
-    assert b"/static/images/logo.png" in response.data
+    assert b"/static/images/logo.svg" in response.data
     assert b'class="brand-name"' in response.data
 
 
