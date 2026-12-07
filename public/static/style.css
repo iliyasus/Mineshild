@@ -108,8 +108,8 @@ select:focus-visible {
 
 .brand-logo {
   width: auto;
-  max-width: 150px;
-  max-height: 42px;
+  max-width: 75px;
+  max-height: 21px;
   object-fit: contain;
 }
 
