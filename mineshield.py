@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
+import re
 import secrets
 import sqlite3
 from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import psycopg
 from dotenv import load_dotenv
@@ -16,6 +19,8 @@ from flask import (
     Flask,
     abort,
     flash,
+    g,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -63,6 +68,8 @@ app.config.update(
     SESSION_COOKIE_SECURE=ON_VERCEL,
 )
 _initialized_databases: set[str] = set()
+VISITOR_COOKIE_NAME = "mineshield_visitor"
+VISITOR_COOKIE_MAX_AGE = 60 * 60 * 24 * 365
 
 
 class PostgresConnection:
@@ -99,6 +106,24 @@ def get_csrf_token() -> str:
     if "csrf_token" not in session:
         session["csrf_token"] = secrets.token_urlsafe(32)
     return session["csrf_token"]
+
+
+def get_visitor_key() -> str:
+    return hashlib.sha256(g.visitor_id.encode("ascii")).hexdigest()
+
+
+def valid_external_url(value: str) -> bool:
+    try:
+        parsed = urlsplit(value)
+        return (
+            parsed.scheme in {"http", "https"}
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and (parsed.port is None or 1 <= parsed.port <= 65535)
+        )
+    except ValueError:
+        return False
 
 
 def get_current_user() -> dict[str, str] | None:
@@ -258,9 +283,45 @@ def init_db(db_path: Path | str | None = None) -> None:
                 created_at {timestamp_column}
             )
             """,
+            f"""
+            CREATE TABLE IF NOT EXISTS visitor_favorites (
+                visitor_id TEXT NOT NULL,
+                player_id INTEGER NOT NULL,
+                created_at {timestamp_column},
+                after_post_id BIGINT NOT NULL DEFAULT 0,
+                PRIMARY KEY (visitor_id, player_id)
+            )
+            """,
         ]
         for statement in schema_statements:
             connection.execute(statement)
+
+        if getattr(connection, "is_postgres", False):
+            connection.execute(
+                "ALTER TABLE announcements ADD COLUMN IF NOT EXISTS url TEXT"
+            )
+            connection.execute(
+                """
+                ALTER TABLE visitor_favorites
+                ADD COLUMN IF NOT EXISTS after_post_id BIGINT NOT NULL DEFAULT 0
+                """
+            )
+        else:
+            announcement_columns = connection.execute(
+                "PRAGMA table_info(announcements)"
+            ).fetchall()
+            if not any(column["name"] == "url" for column in announcement_columns):
+                connection.execute("ALTER TABLE announcements ADD COLUMN url TEXT")
+            favorite_columns = connection.execute(
+                "PRAGMA table_info(visitor_favorites)"
+            ).fetchall()
+            if not any(column["name"] == "after_post_id" for column in favorite_columns):
+                connection.execute(
+                    """
+                    ALTER TABLE visitor_favorites
+                    ADD COLUMN after_post_id BIGINT NOT NULL DEFAULT 0
+                    """
+                )
 
         if INITIAL_ADMIN_PASSWORD:
             connection.execute(
@@ -355,19 +416,76 @@ def get_player_accounts() -> list[DatabaseRow]:
         connection.close()
 
 
-def get_announcements(limit: int = 5) -> list[DatabaseRow]:
+def get_visitor_posts(visitor_id: str, limit: int = 100) -> list[DatabaseRow]:
     connection = connect_db()
     try:
         return connection.execute(
             """
-            SELECT announcements.text, announcements.created_at, players.name
+            SELECT
+                announcements.id,
+                announcements.text,
+                announcements.url,
+                announcements.created_at,
+                players.id AS player_id,
+                players.name
             FROM announcements
             JOIN players ON players.id = announcements.player_id
+            JOIN visitor_favorites
+                ON visitor_favorites.player_id = players.id
+                AND visitor_favorites.visitor_id = ?
+                AND announcements.id > visitor_favorites.after_post_id
             ORDER BY announcements.id DESC
             LIMIT ?
             """,
-            (limit,),
+            (visitor_id, limit),
         ).fetchall()
+    finally:
+        connection.close()
+
+
+def sync_visitor_favorites(visitor_id: str, requested_ids: set[int]) -> tuple[list[int], bool]:
+    connection = connect_db()
+    try:
+        available_ids = {
+            row["id"] for row in connection.execute("SELECT id FROM players").fetchall()
+        }
+        desired_ids = requested_ids & available_ids
+        current_ids = {
+            row["player_id"]
+            for row in connection.execute(
+                "SELECT player_id FROM visitor_favorites WHERE visitor_id = ?",
+                (visitor_id,),
+            ).fetchall()
+        }
+        for player_id in current_ids - desired_ids:
+            connection.execute(
+                """
+                DELETE FROM visitor_favorites
+                WHERE visitor_id = ? AND player_id = ?
+                """,
+                (visitor_id, player_id),
+            )
+        for player_id in desired_ids - current_ids:
+            latest_post = connection.execute(
+                """
+                SELECT COALESCE(MAX(id), 0) AS latest_post_id
+                FROM announcements
+                WHERE player_id = ?
+                """,
+                (player_id,),
+            ).fetchone()
+            connection.execute(
+                """
+                INSERT INTO visitor_favorites (
+                    visitor_id, player_id, after_post_id
+                )
+                VALUES (?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """,
+                (visitor_id, player_id, latest_post["latest_post_id"]),
+            )
+        connection.commit()
+        return sorted(desired_ids), current_ids != desired_ids
     finally:
         connection.close()
 
@@ -409,7 +527,6 @@ def home():
         "index.html",
         player_count=get_player_count(),
         seasons=get_seasons(),
-        announcements=get_announcements(),
     )
 
 
@@ -543,21 +660,27 @@ def create_announcement():
     user = get_current_user()
     player = get_linked_player(user["username"])
     text = request.form.get("text", "").strip()
+    url = request.form.get("url", "").strip()
     if player is None:
         flash("К аккаунту пока не привязана карточка игрока.", "error")
-    elif not text or len(text) > 500:
-        flash("Объявление должно содержать от 1 до 500 символов.", "error")
+    elif (
+        (not text and not url)
+        or len(text) > 500
+        or len(url) > 2048
+        or (url and not valid_external_url(url))
+    ):
+        flash("Добавьте текст или корректную ссылку на сайт (до 2048 символов).", "error")
     else:
         connection = connect_db()
         try:
             connection.execute(
-                "INSERT INTO announcements (player_id, text) VALUES (?, ?)",
-                (player["id"], text),
+                "INSERT INTO announcements (player_id, text, url) VALUES (?, ?, ?)",
+                (player["id"], text, url or None),
             )
             connection.commit()
         finally:
             connection.close()
-        flash("Объявление опубликовано на главной странице.", "success")
+        flash("Пост опубликован и появится в сообщениях подписчиков.", "success")
     return redirect(url_for("profile"))
 
 
@@ -575,6 +698,11 @@ def admin():
 
 @app.before_request
 def ensure_database_initialized() -> None:
+    visitor_cookie = request.cookies.get(VISITOR_COOKIE_NAME, "")
+    valid_visitor_cookie = bool(re.fullmatch(r"[A-Za-z0-9_-]{43}", visitor_cookie))
+    g.visitor_id = visitor_cookie if valid_visitor_cookie else secrets.token_urlsafe(32)
+    g.new_visitor_cookie = not valid_visitor_cookie
+
     if DATABASE_URL:
         database_key = "postgres"
         database_path = None
@@ -586,7 +714,9 @@ def ensure_database_initialized() -> None:
         _initialized_databases.add(database_key)
     if request.method == "POST":
         expected = session.get("csrf_token", "")
-        submitted = request.form.get("csrf_token", "")
+        submitted = request.form.get("csrf_token", "") or request.headers.get(
+            "X-CSRF-Token", ""
+        )
         if (
             not expected
             or not submitted
@@ -594,6 +724,45 @@ def ensure_database_initialized() -> None:
             or not hmac.compare_digest(expected, submitted)
         ):
             abort(400)
+
+
+@app.after_request
+def persist_visitor_cookie(response):
+    if getattr(g, "new_visitor_cookie", False):
+        response.set_cookie(
+            VISITOR_COOKIE_NAME,
+            g.visitor_id,
+            max_age=VISITOR_COOKIE_MAX_AGE,
+            httponly=True,
+            secure=ON_VERCEL,
+            samesite="Lax",
+            path="/",
+        )
+    return response
+
+
+@app.post("/api/favorites/sync")
+def sync_favorites():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="Expected a JSON object."), 400
+    requested = payload.get("favorite_ids")
+    if not isinstance(requested, list) or len(requested) > 500:
+        return jsonify(error="favorite_ids must be a list of at most 500 IDs."), 400
+
+    requested_ids: set[int] = set()
+    for value in requested:
+        if isinstance(value, bool) or not str(value).isascii() or not str(value).isdigit():
+            return jsonify(error="Favorite IDs must be positive integers."), 400
+        player_id = int(value)
+        if player_id <= 0:
+            return jsonify(error="Favorite IDs must be positive integers."), 400
+        requested_ids.add(player_id)
+
+    favorite_ids, changed = sync_visitor_favorites(
+        get_visitor_key(), requested_ids
+    )
+    return jsonify(favorite_ids=favorite_ids, changed=changed)
 
 
 @app.post("/admin/history")
@@ -814,6 +983,9 @@ def update_player_card(player_id: int):
 def delete_player_card(player_id: int):
     connection = connect_db()
     try:
+        connection.execute(
+            "DELETE FROM visitor_favorites WHERE player_id = ?", (player_id,)
+        )
         connection.execute("DELETE FROM favorites WHERE player_id = ?", (player_id,))
         connection.execute("DELETE FROM announcements WHERE player_id = ?", (player_id,))
         cursor = connection.execute("DELETE FROM players WHERE id = ?", (player_id,))
@@ -869,6 +1041,14 @@ def players():
 @app.get("/favorites")
 def favorites():
     return render_template("favorites.html", players=get_players())
+
+
+@app.get("/messages")
+def messages():
+    return render_template(
+        "messages.html",
+        messages=get_visitor_posts(get_visitor_key()),
+    )
 
 
 @app.get("/players/<int:player_id>")

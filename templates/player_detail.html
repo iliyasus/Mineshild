@@ -12,6 +12,7 @@
     <h1>{{ player.name }}</h1>
     <a class="profile-season" href="{{ url_for('season_detail', season_id=player.season_id) }}">Участник {{ player.season_id }} сезона <span aria-hidden="true">↗</span></a>
     <button class="favorite-toggle profile-favorite" type="button" data-favorite-toggle="{{ player.id }}" data-player-name="{{ player.name }}" aria-pressed="false">☆ Добавить в избранное</button>
+    <p class="form-hint">Добавьте игрока в избранное, чтобы видеть его новые посты в разделе «Сообщения».</p>
     <div class="profile-divider"></div>
     <p class="eyebrow">ОБ ИГРОКЕ</p>
     <p class="profile-description">{{ player.info or "Описание пока не добавлено." }}</p>

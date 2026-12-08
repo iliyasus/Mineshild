@@ -17,6 +17,17 @@ def post_as(client, path, data):
     return client.post(path, data={**data, "csrf_token": token})
 
 
+def post_json_as(client, path, data):
+    client.get("/")
+    with client.session_transaction() as browser_session:
+        token = browser_session["csrf_token"]
+    return client.post(
+        path,
+        json=data,
+        headers={"X-CSRF-Token": token},
+    )
+
+
 def login_as_admin(client):
     response = post_as(
         client,
@@ -192,6 +203,7 @@ def test_favorites_page_shows_players_and_storage_notice(monkeypatch, tmp_path):
     assert b'data-favorite-player-card="1"' in response.data
     assert b'data-favorites-grid' in response.data
     assert b"favorites.js" in response.data
+    assert "не требует аккаунта".encode() in response.data
 
 
 def test_favorites_page_includes_all_players(monkeypatch, tmp_path):
@@ -221,6 +233,60 @@ def test_favorite_toggle_is_available_from_search_and_profile(monkeypatch, tmp_p
     assert b'data-favorite-toggle="1"' in search.data
     assert b'data-favorite-toggle="1"' in profile.data
     assert b'data-favorite-toggle="1"' in season.data
+
+
+def test_anonymous_favorites_sync_to_server_and_require_csrf(
+    monkeypatch, tmp_path
+):
+    client = make_client(monkeypatch, tmp_path)
+    client.get("/players")
+    visitor_cookie = client.get_cookie("mineshield_visitor")
+    assert visitor_cookie is not None
+
+    missing_csrf = client.post(
+        "/api/favorites/sync",
+        json={"favorite_ids": [1]},
+    )
+    assert missing_csrf.status_code == 400
+
+    response = post_json_as(
+        client,
+        "/api/favorites/sync",
+        {"favorite_ids": ["1", "999"]},
+    )
+
+    assert response.status_code == 200
+    assert response.json == {"changed": True, "favorite_ids": [1]}
+    connection = mineshield.connect_db()
+    try:
+        saved = connection.execute(
+            "SELECT player_id FROM visitor_favorites"
+        ).fetchall()
+    finally:
+        connection.close()
+    assert [row["player_id"] for row in saved] == [1]
+    assert client.get_cookie("mineshield_visitor").value == visitor_cookie.value
+
+    removed = post_json_as(
+        client,
+        "/api/favorites/sync",
+        {"favorite_ids": []},
+    )
+    assert removed.status_code == 200
+    assert removed.json == {"changed": True, "favorite_ids": []}
+
+
+def test_favorite_sync_rejects_malformed_input(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+
+    response = post_json_as(
+        client,
+        "/api/favorites/sync",
+        {"favorite_ids": [True]},
+    )
+
+    assert response.status_code == 400
+    assert b"positive integers" in response.data
 
 
 def test_reinitializing_database_preserves_existing_content(monkeypatch, tmp_path):
@@ -411,20 +477,52 @@ def test_player_edits_profile_publishes_announcement_and_cannot_admin(
             "info": "Новое описание игрока",
         },
     )
+    old_announcement_response = post_as(
+        client,
+        "/profile/announcement",
+        {"text": "Пост до подписки"},
+    )
+    subscriber = mineshield.app.test_client()
+    anonymous_player_page = subscriber.get("/players")
+    assert anonymous_player_page.status_code == 200
+    player_id = mineshield.get_linked_player("player-one")["id"]
+    subscription_response = post_json_as(
+        subscriber,
+        "/api/favorites/sync",
+        {"favorite_ids": [player_id]},
+    )
     announcement_response = post_as(
         client,
         "/profile/announcement",
-        {"text": "Сегодня начался стрим!"},
+        {
+            "text": "Сегодня начался стрим!",
+            "url": "https://twitch.tv/mineshield",
+        },
+    )
+    invalid_announcement_response = post_as(
+        client,
+        "/profile/announcement",
+        {"text": "", "url": "javascript:alert(1)"},
     )
     home_response = client.get("/")
+    messages_response = subscriber.get("/messages")
+    outsider_response = mineshield.app.test_client().get("/messages")
 
     assert profile_response.status_code == 302
+    assert old_announcement_response.status_code == 302
+    assert subscription_response.status_code == 200
     assert announcement_response.status_code == 302
+    assert invalid_announcement_response.status_code == 302
     updated_player = mineshield.get_linked_player("player-one")
     assert updated_player["name"] == "Изменённый игрок"
     assert updated_player["status"] == "Строитель"
     assert updated_player["info"] == "Новое описание игрока"
-    assert "Сегодня начался стрим!".encode() in home_response.data
+    assert "Сегодня начался стрим!".encode() not in home_response.data
+    assert "Сегодня начался стрим!".encode() in messages_response.data
+    assert b'href="https://twitch.tv/mineshield"' in messages_response.data
+    assert "Пост до подписки".encode() not in messages_response.data
+    assert b"javascript:alert" not in messages_response.data
+    assert "Сегодня начался стрим!".encode() not in outsider_response.data
 
 
 def test_player_can_create_own_card_from_profile(monkeypatch, tmp_path):

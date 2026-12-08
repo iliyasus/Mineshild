@@ -6,8 +6,12 @@
   const noScriptNotice = document.querySelector("[data-favorites-no-script]");
   const favoritesGrid = document.querySelector("[data-favorites-grid]");
   const emptyState = document.querySelector("[data-favorites-empty]");
+  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
+  const messagesLink = document.querySelector('a[href="/messages"]');
   let favorites = new Set();
   let storageAvailable = true;
+  let syncVersion = 0;
+  let syncQueue = Promise.resolve();
 
   const showError = () => {
     storageAvailable = false;
@@ -19,6 +23,14 @@
     buttons.forEach((button) => {
       button.disabled = true;
     });
+  };
+
+  const showSyncError = () => {
+    if (status) {
+      status.textContent =
+        "Не удалось синхронизировать избранное. Проверьте подключение и повторите позже.";
+      status.hidden = false;
+    }
   };
 
   try {
@@ -72,6 +84,53 @@
     if (noScriptNotice) noScriptNotice.hidden = true;
   };
 
+  const syncFavorites = () => {
+    if (!storageAvailable || !csrfToken) return Promise.resolve(false);
+
+    const version = ++syncVersion;
+    const favoriteIds = [...favorites];
+    const operation = syncQueue.catch(() => false).then(async () => {
+      const response = await fetch("/api/favorites/sync", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrfToken,
+        },
+        body: JSON.stringify({ favorite_ids: favoriteIds }),
+      });
+      if (!response.ok) throw new Error("Favorite sync failed");
+
+      const result = await response.json();
+      if (!Array.isArray(result.favorite_ids)) {
+        throw new TypeError("Invalid favorite sync response");
+      }
+
+      if (version === syncVersion) {
+        favorites = new Set(result.favorite_ids.map(String));
+        window.localStorage.setItem(storageKey, JSON.stringify([...favorites]));
+        render();
+        if (status?.textContent.startsWith("Не удалось синхронизировать")) {
+          status.hidden = true;
+        }
+        if (
+          result.changed &&
+          window.location.pathname === "/messages" &&
+          new URLSearchParams(window.location.search).get("sync") !== "1"
+        ) {
+          window.location.replace("/messages?sync=1");
+        }
+      }
+      return true;
+    });
+
+    syncQueue = operation.catch(() => {
+      if (version === syncVersion) showSyncError();
+      return false;
+    });
+    return syncQueue;
+  };
+
   render();
 
   buttons.forEach((button) => {
@@ -94,6 +153,22 @@
       }
 
       render();
+      syncFavorites();
     });
   });
+
+  if (messagesLink) {
+    messagesLink.addEventListener("click", async (event) => {
+      if (!storageAvailable) return;
+      event.preventDefault();
+      await syncFavorites();
+      window.location.assign(messagesLink.href);
+    });
+  }
+
+  if (new URLSearchParams(window.location.search).get("sync") === "1") {
+    window.history.replaceState(null, "", "/messages");
+  }
+
+  syncFavorites();
 })();

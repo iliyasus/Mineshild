@@ -18,23 +18,6 @@
   </div>
 </section>
 
-{% if announcements %}
-<section class="section-block announcements-section">
-  <div class="section-heading">
-    <div><p class="eyebrow">СООБЩЕСТВО</p><h2>Новости игроков</h2></div>
-    <span class="section-subtitle">Объявления участников сервера</span>
-  </div>
-  <div class="announcement-list">
-    {% for announcement in announcements %}
-    <article class="announcement-card">
-      <div class="announcement-meta"><strong>{{ announcement.name }}</strong><time>{{ announcement.created_at }}</time></div>
-      <p>{{ announcement.text }}</p>
-    </article>
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
-
 <section class="section-block">
   <div class="section-heading">
     <div>

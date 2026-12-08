@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Сообщения — MineShield{% endblock %}
+{% block content %}
+<section class="page-hero">
+  <a class="back-link" href="{{ url_for('players') }}">← Все игроки</a>
+  <p class="eyebrow">03 / СООБЩЕСТВО</p>
+  <h1>Посты от <span>избранных</span></h1>
+  <p class="page-intro">Здесь появляются новости и ссылки от игроков, которых вы добавили в избранное. Аккаунт не нужен.</p>
+</section>
+{% if messages %}
+<section class="section-block messages-section">
+  <div class="announcement-list">
+    {% for message in messages %}
+    <article class="announcement-card">
+      <div class="announcement-meta">
+        <a href="{{ url_for('player_detail', player_id=message.player_id) }}">{{ message.name }}</a>
+        <time>{{ message.created_at }}</time>
+      </div>
+      {% if message.text %}<p>{{ message.text }}</p>{% endif %}
+      {% if message.url %}
+      <p><a class="message-url" href="{{ message.url }}" target="_blank" rel="noopener noreferrer">{{ message.url }}</a></p>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<section class="empty-state">
+  <span aria-hidden="true">✉</span>
+  <h2>Пока нет постов</h2>
+  <p>Добавьте игрока в избранное — его новые посты появятся здесь.</p>
+  <a class="button button-primary" href="{{ url_for('players') }}">Найти игрока</a>
+</section>
+{% endif %}
+{% endblock %}

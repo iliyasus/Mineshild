@@ -30,15 +30,18 @@
   <a class="text-link" href="{{ url_for('player_detail', player_id=player.id) }}">Посмотреть публичную карточку <span aria-hidden="true">→</span></a>
 </section>
 <section class="form-panel profile-edit-panel">
-  <p class="eyebrow">ОПОВЕСТИТЬ СООБЩЕСТВО</p>
-  <h2>Опубликовать объявление</h2>
-  <p class="form-hint">Объявление появится в новостях на главной странице сайта.</p>
+  <p class="eyebrow">ДЛЯ ПОДПИСЧИКОВ</p>
+  <h2>Опубликовать пост</h2>
+  <p class="form-hint">Пост увидят только посетители, добавившие вас в избранное. Он появится в их разделе «Сообщения» при следующем посещении.</p>
   <form class="site-form" action="{{ url_for('create_announcement') }}" method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Текст объявления
-      <textarea name="text" rows="3" maxlength="500" required placeholder="Например: Начал стрим, присоединяйтесь!"></textarea>
+    <label>Текст поста
+      <textarea name="text" rows="3" maxlength="500" placeholder="Напишите новость для подписчиков"></textarea>
     </label>
-    <button class="button button-secondary" type="submit">Опубликовать объявление</button>
+    <label>Ссылка на стрим или ролик
+      <input type="url" name="url" maxlength="2048" placeholder="https://...">
+    </label>
+    <button class="button button-secondary" type="submit">Опубликовать пост</button>
   </form>
 </section>
 {% else %}

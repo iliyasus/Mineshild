@@ -862,6 +862,10 @@ input::placeholder {
   margin-bottom: 0;
 }
 
+.message-url {
+  overflow-wrap: anywhere;
+}
+
 .site-footer {
   display: flex;
   width: min(var(--page-width), calc(100% - 40px));
