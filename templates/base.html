@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#2e0710">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{% block title %}MineShield — база знаний сервера{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/logo.svg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=16) }}">
   </head>
   <body>

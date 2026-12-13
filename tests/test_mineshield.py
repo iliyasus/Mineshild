@@ -111,7 +111,7 @@ def test_custom_logo_is_shown_only_in_header(monkeypatch, tmp_path):
     response = client.get("/")
 
     assert response.status_code == 200
-    assert response.data.count(b"/static/images/logo.svg") == 1
+    assert response.data.count(b'<img class="brand-logo"') == 1
     assert b'class="brand-mark"' not in response.data
     assert b'class="brand-name"' in response.data
 
@@ -123,7 +123,7 @@ def test_project_logo_is_served_with_brand_name(monkeypatch, tmp_path):
     logo = client.get("/static/images/logo.svg")
 
     assert home.status_code == 200
-    assert b"/static/images/logo.svg" in home.data
+    assert b'<link rel="icon" type="image/svg+xml" href="/static/images/logo.svg">' in home.data
     assert b'class="brand-name"' in home.data
     assert logo.status_code == 200
     assert logo.mimetype == "image/svg+xml"
