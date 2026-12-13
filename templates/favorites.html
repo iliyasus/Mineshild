@@ -16,7 +16,11 @@
     {% for player in players %}
     <article class="player-card" data-favorite-player-card="{{ player.id }}">
       <a class="player-card-link" href="{{ url_for('player_detail', player_id=player.id) }}">
+        {% if player.image_file_id == player_image_marker %}
+        <img class="player-avatar" src="{{ url_for('player_image', player_id=player.id) }}" alt="" loading="lazy">
+        {% else %}
         <span class="player-avatar">{{ (player.name or "?")[:1] }}</span>
+        {% endif %}
         <span class="player-card-info">
           <strong>{{ player.name }}</strong>
           <span>Сезон {{ player.season_id }} · {{ player.status or "Участник" }}</span>

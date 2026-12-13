@@ -30,6 +30,17 @@
   <a class="text-link" href="{{ url_for('player_detail', player_id=player.id) }}">Посмотреть публичную карточку <span aria-hidden="true">→</span></a>
 </section>
 <section class="form-panel profile-edit-panel">
+  <h2>Изображение игрока</h2>
+  <p class="form-hint">JPEG, PNG или WebP, до 2 МБ. Новое изображение заменит предыдущее.</p>
+  <form class="site-form" action="{{ url_for('update_profile_image') }}" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Выберите изображение
+      <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+    </label>
+    <button class="button button-secondary" type="submit">Загрузить изображение</button>
+  </form>
+</section>
+<section class="form-panel profile-edit-panel">
   <p class="eyebrow">ДЛЯ ПОДПИСЧИКОВ</p>
   <h2>Опубликовать пост</h2>
   <p class="form-hint">Пост увидят только посетители, добавившие вас в избранное. Он появится в их разделе «Сообщения» при следующем посещении.</p>

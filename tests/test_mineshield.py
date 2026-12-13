@@ -1,4 +1,11 @@
+import io
+from datetime import datetime, timezone
+
+import pytest
+from PIL import Image
+
 import mineshield
+import player_images
 
 TEST_ADMIN_PASSWORD = "test-admin-pass"
 
@@ -287,6 +294,179 @@ def test_favorite_sync_rejects_malformed_input(monkeypatch, tmp_path):
 
     assert response.status_code == 400
     assert b"positive integers" in response.data
+
+
+def test_posts_expire_after_seven_days_and_cleanup_is_protected(monkeypatch, tmp_path):
+    subscriber = make_client(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        mineshield, "post_expiration_cutoff", lambda: "2026-01-01 12:00:00.000000"
+    )
+    monkeypatch.setenv("CRON_SECRET", "test-cleanup-secret")
+    post_json_as(subscriber, "/api/favorites/sync", {"favorite_ids": [1]})
+
+    connection = mineshield.connect_db()
+    try:
+        connection.executemany(
+            """
+            INSERT INTO announcements (id, player_id, text, created_at)
+            VALUES (?, 1, ?, ?)
+            """,
+            [
+                (10, "new post", "2026-01-01 12:00:00.000001"),
+                (11, "boundary post", "2026-01-01 12:00:00.000000"),
+                (12, "old post", "2026-01-01 11:59:59.999999"),
+            ],
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    feed = subscriber.get("/messages")
+    assert b"new post" in feed.data
+    assert b"boundary post" not in feed.data
+    assert b"old post" not in feed.data
+    assert subscriber.get("/internal/cleanup-posts").status_code == 401
+    assert subscriber.get(
+        "/internal/cleanup-posts", headers={"Authorization": "Bearer wrong"}
+    ).status_code == 401
+    monkeypatch.delenv("CRON_SECRET")
+    assert subscriber.get(
+        "/internal/cleanup-posts",
+        headers={"Authorization": "Bearer test-cleanup-secret"},
+    ).status_code == 401
+    monkeypatch.setenv("CRON_SECRET", "test-cleanup-secret")
+    cleaned = subscriber.get(
+        "/internal/cleanup-posts",
+        headers={"Authorization": "Bearer test-cleanup-secret"},
+    )
+    assert cleaned.status_code == 200
+    assert cleaned.json == {"deleted": 2}
+
+    connection = mineshield.connect_db()
+    try:
+        remaining = connection.execute(
+            "SELECT id FROM announcements ORDER BY id"
+        ).fetchall()
+    finally:
+        connection.close()
+    assert [row["id"] for row in remaining] == [10]
+
+
+def test_post_expiration_cutoff_is_seven_days_in_utc(monkeypatch):
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 8, 12, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(mineshield, "datetime", FrozenDateTime)
+    assert mineshield.post_expiration_cutoff() == "2026-01-01 12:00:00.000000"
+
+
+def test_image_rejects_excessive_dimensions(monkeypatch):
+    monkeypatch.setattr(player_images, "MAX_PIXELS", 99)
+    image = io.BytesIO()
+    Image.new("RGB", (10, 10), "red").save(image, format="PNG")
+    image.seek(0)
+    with pytest.raises(ValueError):
+        player_images.prepare_image(image)
+
+
+def test_player_image_upload_replace_display_and_delete(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    objects = {}
+
+    class Storage:
+        def put_object(self, **args):
+            objects[args["Key"]] = args["Body"]
+
+        def get_object(self, **args):
+            return {"Body": io.BytesIO(objects[args["Key"]])}
+
+        def delete_object(self, **args):
+            objects.pop(args["Key"], None)
+
+    monkeypatch.setattr(player_images, "storage_client", Storage)
+    connection = mineshield.connect_db()
+    connection.execute(
+        "INSERT INTO accounts (username, password, role) VALUES (?, ?, ?)",
+        ("player-one", "not-used", "player"),
+    )
+    connection.execute(
+        "UPDATE players SET linked_account = ? WHERE id = ?", ("player-one", 1)
+    )
+    connection.commit()
+    connection.close()
+
+    with client.session_transaction() as browser_session:
+        browser_session["username"] = "player-one"
+        browser_session["csrf_token"] = "test-token"
+
+    def upload(color):
+        image = io.BytesIO()
+        Image.new("RGB", (20, 20), color).save(image, format="PNG")
+        image.seek(0)
+        return post_as(client, "/profile/image", {"image": (image, "image.png")})
+
+    assert client.post("/profile/image").status_code == 400
+    assert upload("red").status_code == 302
+    first = objects["players/1.webp"]
+    assert upload("blue").status_code == 302
+    assert list(objects) == ["players/1.webp"]
+    assert objects["players/1.webp"] != first
+    image_response = client.get("/players/1/image")
+    assert image_response.data == objects["players/1.webp"]
+    assert image_response.headers["Cache-Control"] == "no-store"
+    for path in ("/players", "/players/1", "/seasons/4", "/favorites"):
+        assert b'/players/1/image' in client.get(path).data
+
+    assert post_as(
+        client, "/profile/image", {"image": (io.BytesIO(b"not an image"), "x.png")}
+    ).status_code == 302
+    assert objects["players/1.webp"] == image_response.data
+    assert post_as(
+        client, "/profile/image",
+        {"image": (io.BytesIO(b"x" * (player_images.MAX_INPUT_BYTES + 1)), "x.png")},
+    ).status_code == 302
+    assert objects["players/1.webp"] == image_response.data
+
+    with client.session_transaction() as browser_session:
+        browser_session.clear()
+    login_as_admin(client)
+    assert post_as(client, "/admin/players/1/delete", {}).status_code == 302
+    assert objects == {}
+    assert client.get("/players/1/image").status_code == 404
+
+
+def test_image_upload_requires_player_and_reports_storage_failure(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    assert post_as(client, "/profile/image", {}).status_code == 302
+    login_as_admin(client)
+    assert post_as(client, "/profile/image", {}).status_code == 403
+
+    connection = mineshield.connect_db()
+    connection.execute(
+        "INSERT INTO accounts (username, password, role) VALUES (?, ?, ?)",
+        ("player-one", "not-used", "player"),
+    )
+    connection.execute(
+        "UPDATE players SET linked_account = ? WHERE id = ?", ("player-one", 1)
+    )
+    connection.commit()
+    connection.close()
+    with client.session_transaction() as browser_session:
+        browser_session["username"] = "player-one"
+
+    def fail_storage():
+        raise RuntimeError("Storage unavailable")
+
+    monkeypatch.setattr(player_images, "storage_client", fail_storage)
+    image = io.BytesIO()
+    Image.new("RGB", (10, 10), "red").save(image, format="PNG")
+    image.seek(0)
+    response = post_as(client, "/profile/image", {"image": (image, "x.png")})
+    assert response.status_code == 302
+    assert "Не удалось подтвердить сохранение изображения".encode() in client.get("/profile").data
+    assert client.get("/players/1/image").status_code == 404
 
 
 def test_reinitializing_database_preserves_existing_content(monkeypatch, tmp_path):

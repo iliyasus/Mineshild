@@ -6,7 +6,11 @@
   <p class="eyebrow">03 / СООБЩЕСТВО / КАРТОЧКА ИГРОКА</p>
 </section>
 <section class="profile-panel">
+  {% if player.image_file_id == player_image_marker %}
+  <img class="profile-avatar" src="{{ url_for('player_image', player_id=player.id) }}" alt="">
+  {% else %}
   <div class="profile-avatar">{{ (player.name or "?")[:1] }}</div>
+  {% endif %}
   <div class="profile-content">
     <span class="profile-status"><span class="status-dot"></span>{{ player.status or "Участник" }}</span>
     <h1>{{ player.name }}</h1>

@@ -4,5 +4,8 @@
     "app.py": {
       "excludeFiles": "{tests/**,**/__pycache__/**,.pytest_cache/**,server_info.db}"
     }
-  }
+  },
+  "crons": [
+    { "path": "/internal/cleanup-posts", "schedule": "0 0 * * *" }
+  ]
 }

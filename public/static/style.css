@@ -605,6 +605,11 @@ input::placeholder {
   font-size: 20px;
 }
 
+img.player-avatar,
+img.profile-avatar {
+  object-fit: cover;
+}
+
 .player-card-info {
   display: grid;
   gap: 5px;

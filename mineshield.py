@@ -2,17 +2,20 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import io
 import os
 import re
 import secrets
 import sqlite3
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import psycopg
+from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 from flask import (
@@ -24,10 +27,13 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_file,
     session,
     url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
+
+import player_images
 
 BASE_DIR = Path(__file__).resolve().parent
 if __name__ == "__main__":
@@ -66,6 +72,7 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=ON_VERCEL,
+    MAX_CONTENT_LENGTH=3 * 1024 * 1024,
 )
 _initialized_databases: set[str] = set()
 VISITOR_COOKIE_NAME = "mineshield_visitor"
@@ -99,6 +106,7 @@ def inject_template_state() -> dict[str, Any]:
         or (static_dir / "images" / "logo.svg").is_file(),
         "current_user": get_current_user(),
         "csrf_token": get_csrf_token,
+        "player_image_marker": player_images.MARKER,
     }
 
 
@@ -201,7 +209,7 @@ def get_linked_player(username: str) -> DatabaseRow | None:
     try:
         return connection.execute(
             """
-            SELECT id, name, season_id, info, status
+            SELECT id, name, season_id, info, status, image_file_id
             FROM players
             WHERE linked_account = ?
             """,
@@ -416,6 +424,12 @@ def get_player_accounts() -> list[DatabaseRow]:
         connection.close()
 
 
+def post_expiration_cutoff() -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=7)).strftime(
+        "%Y-%m-%d %H:%M:%S.%f"
+    )
+
+
 def get_visitor_posts(visitor_id: str, limit: int = 100) -> list[DatabaseRow]:
     connection = connect_db()
     try:
@@ -434,10 +448,11 @@ def get_visitor_posts(visitor_id: str, limit: int = 100) -> list[DatabaseRow]:
                 ON visitor_favorites.player_id = players.id
                 AND visitor_favorites.visitor_id = ?
                 AND announcements.id > visitor_favorites.after_post_id
+            WHERE announcements.created_at > ?
             ORDER BY announcements.id DESC
             LIMIT ?
             """,
-            (visitor_id, limit),
+            (visitor_id, post_expiration_cutoff(), limit),
         ).fetchall()
     finally:
         connection.close()
@@ -495,12 +510,12 @@ def get_players(query: str = "", season_id: int | None = None) -> list[dict[str,
     try:
         if season_id is None:
             rows = connection.execute(
-                "SELECT id, name, season_id, status FROM players ORDER BY lower(name)"
+                "SELECT id, name, season_id, status, image_file_id FROM players ORDER BY lower(name)"
             ).fetchall()
         else:
             rows = connection.execute(
                 """
-                SELECT id, name, season_id, status
+                SELECT id, name, season_id, status, image_file_id
                 FROM players
                 WHERE season_id = ?
                 ORDER BY lower(name)
@@ -652,6 +667,54 @@ def profile():
                 flash("Карточка игрока сохранена.", "success")
                 return redirect(url_for("profile"))
     return render_template("profile.html", player=player, seasons=seasons)
+
+
+@app.post("/profile/image")
+@role_required("player")
+def update_profile_image():
+    upload = request.files.get("image")
+    if upload is None:
+        flash("Выберите изображение.", "error")
+        return redirect(url_for("profile"))
+    try:
+        image = player_images.prepare_image(upload.stream)
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("profile"))
+
+    username = get_current_user()["username"]
+    connection = connect_db()
+    try:
+        postgres = getattr(connection, "is_postgres", False)
+        if not postgres:
+            connection.execute("BEGIN IMMEDIATE")
+        player = connection.execute(
+            "SELECT id FROM players WHERE linked_account = ?"
+            + (" FOR UPDATE" if postgres else ""),
+            (username,),
+        ).fetchone()
+        if player is None:
+            abort(404)
+        player_images.storage_client().put_object(
+            Bucket=player_images.BUCKET,
+            Key=player_images.object_key(player["id"]),
+            Body=image,
+            ContentType="image/webp",
+            CacheControl="no-store",
+        )
+        connection.execute(
+            "UPDATE players SET image_file_id = ? WHERE id = ?",
+            (player_images.MARKER, player["id"]),
+        )
+        connection.commit()
+    except (RuntimeError, BotoCoreError, ClientError):
+        app.logger.exception("Player image upload failed")
+        flash("Не удалось подтвердить сохранение изображения. Проверьте карточку и попробуйте снова.", "error")
+        return redirect(url_for("profile"))
+    finally:
+        connection.close()
+    flash("Изображение карточки обновлено.", "success")
+    return redirect(url_for("profile"))
 
 
 @app.post("/profile/announcement")
@@ -983,6 +1046,21 @@ def update_player_card(player_id: int):
 def delete_player_card(player_id: int):
     connection = connect_db()
     try:
+        postgres = getattr(connection, "is_postgres", False)
+        if not postgres:
+            connection.execute("BEGIN IMMEDIATE")
+        player = connection.execute(
+            "SELECT image_file_id FROM players WHERE id = ?"
+            + (" FOR UPDATE" if postgres else ""),
+            (player_id,),
+        ).fetchone()
+        if player is None:
+            abort(404)
+        if player["image_file_id"] == player_images.MARKER:
+            player_images.storage_client().delete_object(
+                Bucket=player_images.BUCKET,
+                Key=player_images.object_key(player_id),
+            )
         connection.execute(
             "DELETE FROM visitor_favorites WHERE player_id = ?", (player_id,)
         )
@@ -990,6 +1068,10 @@ def delete_player_card(player_id: int):
         connection.execute("DELETE FROM announcements WHERE player_id = ?", (player_id,))
         cursor = connection.execute("DELETE FROM players WHERE id = ?", (player_id,))
         connection.commit()
+    except (RuntimeError, BotoCoreError, ClientError):
+        app.logger.exception("Player image deletion failed")
+        flash("Не удалось подтвердить удаление изображения. Карточка не удалена; проверьте её.", "error")
+        return redirect(url_for("admin"))
     finally:
         connection.close()
     if not cursor.rowcount:
@@ -1051,13 +1133,34 @@ def messages():
     )
 
 
+@app.get("/internal/cleanup-posts")
+def cleanup_posts():
+    secret = os.environ.get("CRON_SECRET")
+    authorization = request.headers.get("Authorization", "")
+    if not secret or not hmac.compare_digest(
+        authorization.encode("utf-8"), f"Bearer {secret}".encode("utf-8")
+    ):
+        abort(401)
+    connection = connect_db()
+    try:
+        cursor = connection.execute(
+            "DELETE FROM announcements WHERE created_at <= ?",
+            (post_expiration_cutoff(),),
+        )
+        deleted = cursor.rowcount
+        connection.commit()
+    finally:
+        connection.close()
+    return jsonify(deleted=deleted)
+
+
 @app.get("/players/<int:player_id>")
 def player_detail(player_id: int):
     connection = connect_db()
     try:
         player = connection.execute(
             """
-            SELECT id, name, season_id, info, status
+            SELECT id, name, season_id, info, status, image_file_id
             FROM players
             WHERE id = ?
             """,
@@ -1068,6 +1171,29 @@ def player_detail(player_id: int):
     if player is None:
         abort(404)
     return render_template("player_detail.html", player=player)
+
+
+@app.get("/players/<int:player_id>/image")
+def player_image(player_id: int):
+    connection = connect_db()
+    try:
+        player = connection.execute(
+            "SELECT image_file_id FROM players WHERE id = ?", (player_id,)
+        ).fetchone()
+    finally:
+        connection.close()
+    if player is None or player["image_file_id"] != player_images.MARKER:
+        abort(404)
+    try:
+        image = player_images.storage_client().get_object(
+            Bucket=player_images.BUCKET, Key=player_images.object_key(player_id)
+        )["Body"].read()
+    except (RuntimeError, BotoCoreError, ClientError):
+        app.logger.exception("Player image download failed")
+        abort(502)
+    response = send_file(io.BytesIO(image), mimetype="image/webp")
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.errorhandler(404)
