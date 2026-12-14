@@ -1,3 +1,4 @@
+// Настройки сервисов Neon: приватное хранилище изображений и политика веток.
 import { defineConfig } from "@neon/config/v1";
 
 export default defineConfig({

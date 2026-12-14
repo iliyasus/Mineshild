@@ -1,3 +1,4 @@
+<!-- Инструкции для AI-помощников, работающих с этим проектом. -->
 # AI instructions for MineShield
 
 - Keep the existing Flask, Jinja, and SQLite architecture unless a task requires

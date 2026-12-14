@@ -1,3 +1,4 @@
+// Управление избранным в браузере и синхронизация с сервером для ленты постов.
 (() => {
   const storageKey = "mineshield:favorites";
   const buttons = [...document.querySelectorAll("[data-favorite-toggle]")];
@@ -33,6 +34,7 @@
     }
   };
 
+  // Проверяем сохранённые данные до включения кнопок.
   try {
     const saved = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
     if (
@@ -46,6 +48,7 @@
     showError();
   }
 
+  // Обновляем кнопки, счётчики и видимость карточек по текущему состоянию.
   const render = () => {
     buttons.forEach((button) => {
       const id = button.dataset.favoriteToggle;
@@ -84,6 +87,8 @@
     if (noScriptNotice) noScriptNotice.hidden = true;
   };
 
+  // Очередь сохраняет порядок запросов; версия не даёт старому ответу
+  // перезаписать более свежий выбор пользователя.
   const syncFavorites = () => {
     if (!storageAvailable || !csrfToken) return Promise.resolve(false);
 
@@ -113,6 +118,7 @@
         if (status?.textContent.startsWith("Не удалось синхронизировать")) {
           status.hidden = true;
         }
+        // После изменения подписок обновляем серверную ленту ровно один раз.
         if (
           result.changed &&
           window.location.pathname === "/messages" &&
@@ -133,6 +139,7 @@
 
   render();
 
+  // Сначала сохраняем выбор локально; при ошибке возвращаем прежнее состояние.
   buttons.forEach((button) => {
     button.addEventListener("click", () => {
       if (!storageAvailable) return;
@@ -157,6 +164,7 @@
     });
   });
 
+  // Перед переходом в сообщения ждём завершения синхронизации.
   if (messagesLink) {
     messagesLink.addEventListener("click", async (event) => {
       if (!storageAvailable) return;

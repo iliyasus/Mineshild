@@ -1,3 +1,4 @@
+# Тесты маршрутов, базы данных, доступа и других функций MineShield.
 import io
 from datetime import datetime, timezone
 

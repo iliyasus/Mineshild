@@ -1,3 +1,4 @@
+<!-- Описание проекта, его файлов, запуска и развёртывания. -->
 # MineShield
 
 Веб-приложение на Flask для базы знаний игрового сервера: история мира,
@@ -24,6 +25,30 @@
 - PostgreSQL on Neon in production; SQLite for local development and tests
 - HTML, CSS и JavaScript
 - Vercel Functions для демо-развёртывания
+
+## Структура проекта
+
+- `mineshield.py` — настройки и запуск Flask-приложения, работа с базой,
+  авторизация и маршруты сайта.
+- `app.py` — точка входа приложения на Vercel.
+- `player_images.py` — проверка и обработка изображений игроков и работа
+  с объектным хранилищем.
+- `templates/` — Jinja-шаблоны страниц, форм и сообщений об ошибках.
+- `public/static/favorites.js` — избранное в браузере и его синхронизация
+  с сервером; `public/static/style.css` — оформление страниц.
+- `tests/test_mineshield.py` — проверки поведения приложения.
+- `neon.ts` и `vercel.json` — конфигурация сервисов и развёртывания.
+- `__init__.py` — обозначает каталог как пакет Python.
+- `requirements.txt` — зависимости Python; `package.json` — зависимости
+  JavaScript; `package-lock.json` — зафиксированные версии их зависимостей.
+- `.python-version` — версия Python для инструментов, которые читают этот файл;
+  `.gitignore` — исключения для Git.
+- `AGENTS.md` — инструкции для AI-помощников; `MVP_PROGRESS.md` и
+  `REFLECTION.md` — отчёт о работе и рефлексия.
+
+Форматы JSON и `.python-version` не поддерживают комментарии, поэтому назначение
+`vercel.json`, `package.json`, `package-lock.json` и `.python-version`
+описано здесь, без изменения содержимого этих файлов.
 
 ## Локальный запуск (PowerShell)
 

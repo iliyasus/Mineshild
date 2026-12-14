@@ -1,3 +1,5 @@
+# Подготовка изображений игроков и доступ к объектному хранилищу.
+
 import io
 import os
 import warnings
@@ -28,6 +30,7 @@ def storage_client():
 
 
 def object_key(player_id: int) -> str:
+    # У игрока один постоянный ключ: новая загрузка заменяет предыдущую.
     return f"players/{player_id}.webp"
 
 
@@ -46,6 +49,7 @@ def prepare_image(stream) -> bytes:
                 original.load()
                 image = ImageOps.exif_transpose(original).convert("RGBA")
                 image.thumbnail((512, 512), Image.Resampling.LANCZOS)
+                # Снижаем качество, пока WebP не поместится в ограничение размера.
                 for quality in (80, 65, 50, 35):
                     output = io.BytesIO()
                     image.save(output, format="WEBP", quality=quality, method=4)
